@@ -1,6 +1,11 @@
+import type { FeatureReader } from "./profile-read";
+
+export * from "./profile-read";
+
 export const DUALSENSE_EDGE = { vendorId: 0x054c, productId: 0x0df2 } as const;
 
-export interface HidDevice {
+// A connected device can be handed straight to readSlot().
+export interface HidDevice extends FeatureReader {
   readonly vendorId: number;
   readonly productId: number;
   readonly productName: string;

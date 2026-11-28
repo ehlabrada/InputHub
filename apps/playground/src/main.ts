@@ -57,7 +57,8 @@ let selected = 1;
 let tab = "buttons";
 const editor = document.querySelector<HTMLDivElement>("#editor")!;
 const slotList = document.querySelector<HTMLDivElement>("#slots")!;
-function escName(v:string){return v.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]??c));}
+// Escape text before putting it into an innerHTML template.
+const esc=(v:string)=>v.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]??c));
 function graph(p:string) {
  const powers:Record<string,number>={Default:1,Quick:.65,Precise:1.8,Steady:1.35,Digital:.35,Dynamic:.85};
  const path=Array.from({length:31},(_,i)=>(i?"L":"M")+(25+i/30*180)+" "+(105-Math.pow(i/30,powers[p]??1)*87)).join(" ");
@@ -68,7 +69,7 @@ function render() {
  const locked = selected===0;
  document.querySelector("#profile-title")!.textContent=slots[selected]!.name;
  document.querySelector("#mode")!.textContent=locked?"Default · read-only":"Local preview";
- slotList.innerHTML=slots.map((s,i)=>`<button class="slot ${i===selected?"active":""}" data-slot="${i}" aria-pressed="${i===selected}"><span>${s.symbol}</span><span>${escName(s.name)}<small>${i===0?"Read-only example":"Example slot"}</small></span></button>`).join("");
+ slotList.innerHTML=slots.map((s,i)=>`<button class="slot ${i===selected?"active":""}" data-slot="${i}" aria-pressed="${i===selected}"><span>${s.symbol}</span><span>${esc(s.name)}<small>${i===0?"Read-only example":"Example slot"}</small></span></button>`).join("");
  document.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.tab===tab)));
  const disabled=locked?"disabled":"";
  const mapping=(n:string)=>`<label class="mapping"><span>${n}</span><select data-map="${n}" ${disabled}>${names.map(v=>`<option ${draft.buttons[n]===v?"selected":""}>${v}</option>`).join("")}</select></label>`;
@@ -81,6 +82,7 @@ function render() {
 }
 slotList.addEventListener("click",e=>{const b=(e.target as HTMLElement).closest<HTMLButtonElement>("[data-slot]");if(b){selected=Number(b.dataset.slot);render();}});
 document.querySelector("#tabs")!.addEventListener("click",e=>{const b=(e.target as HTMLElement).closest<HTMLButtonElement>("[data-tab]");if(b?.dataset.tab){tab=b.dataset.tab;render();}});
+editor.addEventListener("input",e=>{const t=e.target as HTMLInputElement;if(t.type!=="range")return;const out=t.closest(".slider-row")?.querySelector("output");if(out)out.textContent=t.value+"%";});
 editor.addEventListener("change",e=>{if(selected===0)return;dirty[selected]=true;const target=e.target as HTMLInputElement|HTMLSelectElement;const d=drafts[selected]!;if(target.dataset.map)d.buttons[target.dataset.map]=target.value;else if(target.dataset.curve==="leftCurve"||target.dataset.curve==="rightCurve")d[target.dataset.curve]=target.value;else {const k=target.dataset.range;if(k==="leftDead"||k==="rightDead"||k==="l2min"||k==="l2max"||k==="r2min"||k==="r2max"){d[k]=Number(target.value);if(d.l2min>d.l2max){if(k==="l2min")d.l2max=d.l2min;else d.l2min=d.l2max;}if(d.r2min>d.r2max){if(k==="r2min")d.r2max=d.r2min;else d.r2min=d.r2max;}}}render();});
 document.querySelectorAll<HTMLButtonElement>("[data-focus]").forEach(b=>b.addEventListener("click",()=>{tab="buttons";render();Array.from(editor.querySelectorAll<HTMLSelectElement>("[data-map]")).find(s=>s.dataset.map===b.dataset.focus)?.focus();}));
 document.querySelector("#reset")!.addEventListener("click",()=>{if(selected!==0){drafts[selected]=fresh();slots[selected]!.name=defaultNames[selected]!;dirty[selected]=false;render();}});
@@ -103,9 +105,9 @@ const notice=document.querySelector<HTMLElement>("#notice")!;
 const saved:Saved[]=[];
 const votes=new Set<string>();
 let page="discover", game=0, filter="All", search="";
-const esc=(v:string)=>v.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]??c));
 const clone=(d:Draft):Draft=>structuredClone(d);
-const notify=(message:string)=>{notice.textContent=message;};
+let noticeTimer=0;
+const notify=(message:string)=>{notice.textContent=message;clearTimeout(noticeTimer);noticeTimer=window.setTimeout(()=>{notice.textContent="";},4000);};
 function examples(i:number) {
  const g=games[i]!;
  return ["Fluid Combat","Precision Focus","Balanced Experience"].map((name,j)=>{
@@ -124,6 +126,7 @@ function gameCards(){
  el.innerHTML=games.map((g,i)=>({g,i})).filter(({g})=>(filter==="All"||g.genre===filter)&&g.name.toLowerCase().includes(search.toLowerCase())).map(({g,i})=>`<button class="game" data-game="${i}">${art(g)}<div class="gameinfo"><b>${g.name}</b><small><span>${g.genre} · PS5</span><span class="count">3 profiles</span></small></div></button>`).join("")||"<p>No matching games.</p>";
 }
 function show(next:string){
+ clearTimeout(noticeTimer);notice.textContent="";
  page=next;studio.hidden=page!=="studio";community.hidden=page==="studio";
  document.querySelectorAll<HTMLButtonElement>(".nav").forEach(b=>{const active=b.dataset.page===(page==="game"?"discover":page);b.classList.toggle("active",active);b.setAttribute("aria-current",active?"page":"false");});
  if(page==="studio"){render();return;}
@@ -151,7 +154,7 @@ document.addEventListener("click",e=>{
  if(d.page){show(d.page);return;}
  if(d.filter){filter=d.filter;show("discover");return;}
  if(d.game!==undefined){game=Number(d.game);show("game");return;}
- if(d.vote!==undefined){const k=game+":"+d.vote;if(votes.has(k))votes.delete(k);else votes.add(k);show("game");return;}
+ if(d.vote!==undefined){const k=game+":"+d.vote;if(votes.has(k))votes.delete(k);else votes.add(k);const liked=votes.has(k);b.setAttribute("aria-pressed",String(liked));b.textContent=(liked?"♥":"♡")+" Like";return;}
  if(d.save!==undefined||d.edit!==undefined){const p=examples(game)[Number(d.save??d.edit)]!;const s={name:p.fullName,settings:clone(p.settings)};if(d.save!==undefined){saved.push(s);notify("Profile saved to your library.");}else load(s);return;}
  if(d.remove!==undefined){saved.splice(Number(d.remove),1);show("library");return;}
  if(d.load!==undefined){const s=saved[Number(d.load)];if(s)load(s);}
