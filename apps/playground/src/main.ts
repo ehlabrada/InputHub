@@ -14,6 +14,12 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 if (!hid) status.textContent = "WebHID unavailable. Use desktop Chrome or Edge on localhost or HTTPS.";
+hid?.addEventListener("disconnect", ({ device: unplugged }) => {
+  if (unplugged !== device) return;
+  device = null;
+  status.textContent = "Controller unplugged.";
+  refresh();
+});
 refresh();
 connect.addEventListener("click", async () => {
   if (!hid || device) return;
@@ -43,6 +49,8 @@ const names = ["D-pad up","D-pad right","D-pad down","D-pad left","Circle","Cros
 const slots = [{symbol:"△",name:"Default"},{symbol:"□",name:"Returnal"},{symbol:"×",name:"Horizon"},{symbol:"○",name:"New profile"}];
 const fresh = () => ({buttons:Object.fromEntries(names.map(n=>[n,n])),leftCurve:"Default",rightCurve:"Default",leftDead:0,rightDead:0,l2min:0,l2max:100,r2min:0,r2max:100});
 let drafts = slots.map(()=>fresh());
+const defaultNames = slots.map(s=>s.name);
+const dirty = slots.map(()=>false);
 let selected = 1;
 let tab = "buttons";
 const editor = document.querySelector<HTMLDivElement>("#editor")!;
@@ -71,9 +79,9 @@ function render() {
 }
 slotList.addEventListener("click",e=>{const b=(e.target as HTMLElement).closest<HTMLButtonElement>("[data-slot]");if(b){selected=Number(b.dataset.slot);render();}});
 document.querySelector("#tabs")!.addEventListener("click",e=>{const b=(e.target as HTMLElement).closest<HTMLButtonElement>("[data-tab]");if(b?.dataset.tab){tab=b.dataset.tab;render();}});
-editor.addEventListener("change",e=>{if(selected===0)return;const target=e.target as HTMLInputElement|HTMLSelectElement;const d=drafts[selected]!;if(target.dataset.map)d.buttons[target.dataset.map]=target.value;else if(target.dataset.curve==="leftCurve"||target.dataset.curve==="rightCurve")d[target.dataset.curve]=target.value;else {const k=target.dataset.range;if(k==="leftDead"||k==="rightDead"||k==="l2min"||k==="l2max"||k==="r2min"||k==="r2max"){d[k]=Number(target.value);if(d.l2min>d.l2max){if(k==="l2min")d.l2max=d.l2min;else d.l2min=d.l2max;}if(d.r2min>d.r2max){if(k==="r2min")d.r2max=d.r2min;else d.r2min=d.r2max;}}}render();});
+editor.addEventListener("change",e=>{if(selected===0)return;dirty[selected]=true;const target=e.target as HTMLInputElement|HTMLSelectElement;const d=drafts[selected]!;if(target.dataset.map)d.buttons[target.dataset.map]=target.value;else if(target.dataset.curve==="leftCurve"||target.dataset.curve==="rightCurve")d[target.dataset.curve]=target.value;else {const k=target.dataset.range;if(k==="leftDead"||k==="rightDead"||k==="l2min"||k==="l2max"||k==="r2min"||k==="r2max"){d[k]=Number(target.value);if(d.l2min>d.l2max){if(k==="l2min")d.l2max=d.l2min;else d.l2min=d.l2max;}if(d.r2min>d.r2max){if(k==="r2min")d.r2max=d.r2min;else d.r2min=d.r2max;}}}render();});
 document.querySelectorAll<HTMLButtonElement>("[data-focus]").forEach(b=>b.addEventListener("click",()=>{tab="buttons";render();Array.from(editor.querySelectorAll<HTMLSelectElement>("[data-map]")).find(s=>s.dataset.map===b.dataset.focus)?.focus();}));
-document.querySelector("#reset")!.addEventListener("click",()=>{if(selected!==0){drafts[selected]=fresh();render();}});
+document.querySelector("#reset")!.addEventListener("click",()=>{if(selected!==0){drafts[selected]=fresh();slots[selected]!.name=defaultNames[selected]!;dirty[selected]=false;render();}});
 document.querySelector("#export")!.addEventListener("click",()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({format:"inputhub-preview-v1",name:slots[selected]!.name,settings:drafts[selected]},null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="inputhub-preview.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 render();
 
@@ -129,7 +137,13 @@ function show(next:string){
  community.innerHTML=`<div class="eyebrow">HARDWARE / DEVICES</div><h1>DualSense Edge</h1><p class="muted">Controller connection and diagnostics.</p><div class="panel device-panel"><div class="spread"><span>Connection</span><strong id="device-state">${device?"Connected":"Not connected"}</strong></div><div class="spread"><span>Transport</span><strong>USB / WebHID</strong></div><div class="spread"><span>Firmware</span><span class="muted">Not read</span></div><div class="spread"><span>Profile slots</span><strong>4</strong></div></div><p class="muted">Use the connection controls above. Profile reading and writing are not integrated into this UI yet.</p><button data-page="studio">Open controller studio</button>`;
  }
 }
-function load(s:Saved){selected=1;slots[selected]!.name=s.name;drafts[selected]=clone(s.settings);tab="buttons";show("studio");}
+// Load into the slot being edited (never the read-only Default), and never
+// silently discard unsaved edits there. "Reset draft" restores the slot's name.
+function load(s:Saved){
+ const target=selected===0?1:selected;
+ if(dirty[target]&&!confirm(`Replace your unsaved changes in "${slots[target]!.name}" with "${s.name}"?`))return;
+ selected=target;slots[target]!.name=s.name;drafts[target]=clone(s.settings);dirty[target]=false;tab="buttons";show("studio");
+}
 document.addEventListener("click",e=>{
  const b=(e.target as HTMLElement).closest<HTMLButtonElement>("button");if(!b)return;const d=b.dataset;
  if(d.page){show(d.page);return;}
@@ -140,6 +154,6 @@ document.addEventListener("click",e=>{
  if(d.remove!==undefined){saved.splice(Number(d.remove),1);show("library");return;}
  if(d.load!==undefined){const s=saved[Number(d.load)];if(s)load(s);}
 });
-document.querySelector("#save-draft")!.addEventListener("click",()=>{saved.push({name:slots[selected]!.name,settings:clone(drafts[selected]!)});notify("Local draft saved.");});
+document.querySelector("#save-draft")!.addEventListener("click",()=>{saved.push({name:slots[selected]!.name,settings:clone(drafts[selected]!)});dirty[selected]=false;notify("Local draft saved.");});
 new MutationObserver(()=>{const el=document.querySelector("#device-state");if(el)el.textContent=device?"Connected":"Not connected";}).observe(status,{childList:true,characterData:true,subtree:true});
 show("discover");

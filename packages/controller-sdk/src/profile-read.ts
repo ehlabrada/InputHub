@@ -42,16 +42,22 @@ export function decodeSlot(slot: Slot, parts: Parts) {
     buttons: Array.from(c.subarray(10,26))
   };
 }
+// Chromium may return a feature report with or without the leading report ID
+// byte depending on platform. Normalize both to a 64-byte [id, ...payload] part.
+export function framePart(id: number, view: DataView): Uint8Array {
+  const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+  const part = new Uint8Array(64);
+  part[0] = id;
+  if (bytes.length === 63) part.set(bytes, 1);
+  else if (bytes.length === 64 && bytes[0] === id) part.set(bytes.subarray(1), 1);
+  else throw new Error("Unexpected WebHID payload size: " + bytes.length);
+  return part;
+}
 export async function readSlot(reader: FeatureReader, slot: Slot) {
   const parts: Uint8Array[] = [];
   for (let i=0;i<3;i++) {
     const id = SLOT_BASE[slot]+i;
-    const view = await reader.receiveFeatureReport(id);
-    if (view.byteLength !== 63) throw new Error("Unexpected WebHID payload size: "+view.byteLength);
-    const part = new Uint8Array(64);
-    part[0] = id;
-    part.set(new Uint8Array(view.buffer,view.byteOffset,view.byteLength),1);
-    parts.push(part);
+    parts.push(framePart(id, await reader.receiveFeatureReport(id)));
   }
   return decodeSlot(slot,[parts[0]!,parts[1]!,parts[2]!]);
 }

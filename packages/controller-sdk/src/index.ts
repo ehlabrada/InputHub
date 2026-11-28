@@ -11,6 +11,7 @@ export interface HidDevice {
 
 export interface HidAccess {
   requestDevice(options: { filters: Array<{vendorId: number; productId: number}> }): Promise<HidDevice[]>;
+  addEventListener(type: "disconnect", listener: (event: { device: HidDevice }) => void): void;
 }
 
 export async function connectEdge(hid: HidAccess): Promise<HidDevice | null> {
