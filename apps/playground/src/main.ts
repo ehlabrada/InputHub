@@ -47,19 +47,25 @@ let selected = 1;
 let tab = "buttons";
 const editor = document.querySelector<HTMLDivElement>("#editor")!;
 const slotList = document.querySelector<HTMLDivElement>("#slots")!;
+function escName(v:string){return v.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]??c));}
+function graph(p:string) {
+ const powers:Record<string,number>={Default:1,Quick:.65,Precise:1.8,Steady:1.35,Digital:.35,Dynamic:.85};
+ const path=Array.from({length:31},(_,i)=>(i?"L":"M")+(25+i/30*180)+" "+(105-Math.pow(i/30,powers[p]??1)*87)).join(" ");
+ return `<svg class="curve" viewBox="0 0 225 125" aria-label="Illustrative sensitivity curve" role="img"><g stroke="#303b50" fill="none"><path d="M25 18V105H205M25 76H205M25 47H205M85 18V105M145 18V105"/><path d="M25 105L205 18" stroke-dasharray="4 4"/></g><path d="${path}" fill="none" stroke="#89a9ff" stroke-width="2.5"/></svg>`;
+}
 function render() {
  const draft = drafts[selected]!;
  const locked = selected===0;
  document.querySelector("#profile-title")!.textContent=slots[selected]!.name;
  document.querySelector("#mode")!.textContent=locked?"Default · read-only":"Local preview";
- slotList.innerHTML=slots.map((s,i)=>`<button class="slot ${i===selected?"active":""}" data-slot="${i}" aria-pressed="${i===selected}"><span>${s.symbol}</span><span>${s.name}<small>${i===0?"Read-only example":"Example slot"}</small></span></button>`).join("");
+ slotList.innerHTML=slots.map((s,i)=>`<button class="slot ${i===selected?"active":""}" data-slot="${i}" aria-pressed="${i===selected}"><span>${s.symbol}</span><span>${escName(s.name)}<small>${i===0?"Read-only example":"Example slot"}</small></span></button>`).join("");
  document.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.tab===tab)));
  const disabled=locked?"disabled":"";
  const mapping=(n:string)=>`<label class="mapping"><span>${n}</span><select data-map="${n}" ${disabled}>${names.map(v=>`<option ${draft.buttons[n]===v?"selected":""}>${v}</option>`).join("")}</select></label>`;
  const slider=(key:"leftDead"|"rightDead"|"l2min"|"l2max"|"r2min"|"r2max",title:string,max=100)=>`<label class="slider-row"><span>${title}: <output>${draft[key]}%</output></span><input type="range" min="0" max="${max}" value="${draft[key]}" data-range="${key}" ${disabled}></label>`;
  const curve=(key:"leftCurve"|"rightCurve")=>`<select data-curve="${key}" ${disabled}>${["Default","Quick","Precise","Steady","Digital","Dynamic"].map(v=>`<option ${draft[key]===v?"selected":""}>${v}</option>`).join("")}</select>`;
  if(tab==="buttons") editor.innerHTML=`<h2>Button mapping</h2><p class="muted">Choose the function assigned to each physical input.</p><div class="group"><h3>Rear buttons</h3>${names.slice(14).map(mapping).join("")}</div><div class="group"><h3>Standard buttons</h3>${names.slice(0,14).map(mapping).join("")}</div>`;
- else if(tab==="sticks") editor.innerHTML=`<h2>Stick sensitivity</h2><p class="muted">Offline draft controls — curve preview is illustrative.</p><div class="group"><h3>Left stick</h3>${curve("leftCurve")}${slider("leftDead","Dead zone",30)}</div><div class="group"><h3>Right stick</h3>${curve("rightCurve")}${slider("rightDead","Dead zone",30)}</div>`;
+ else if(tab==="sticks") editor.innerHTML=`<h2>Stick sensitivity</h2><p class="muted">Offline draft controls — curves are illustrative.</p><div class="group"><h3>Left stick</h3>${curve("leftCurve")}${graph(draft.leftCurve)}${slider("leftDead","Dead zone",30)}</div><div class="group"><h3>Right stick</h3>${curve("rightCurve")}${graph(draft.rightCurve)}${slider("rightDead","Dead zone",30)}</div>`;
  else editor.innerHTML=`<h2>Trigger ranges</h2><p class="muted">Configure software activation range, not physical trigger stops.</p><div class="group"><h3>L2</h3>${slider("l2min","Start")}${slider("l2max","End")}</div><div class="group"><h3>R2</h3>${slider("r2min","Start")}${slider("r2max","End")}</div>`;
  document.querySelector<HTMLButtonElement>("#reset")!.disabled=locked;
 }
@@ -70,3 +76,70 @@ document.querySelectorAll<HTMLButtonElement>("[data-focus]").forEach(b=>b.addEve
 document.querySelector("#reset")!.addEventListener("click",()=>{if(selected!==0){drafts[selected]=fresh();render();}});
 document.querySelector("#export")!.addEventListener("click",()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({format:"inputhub-preview-v1",name:slots[selected]!.name,settings:drafts[selected]},null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="inputhub-preview.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 render();
+
+type Draft = ReturnType<typeof fresh>;
+type Saved = {name:string; settings:Draft};
+const games=[
+ {name:"Returnal",short:"RETURNAL",genre:"Action",color:"#263f39",accent:"#93c6aa"},
+ {name:"Horizon Forbidden West",short:"HORIZON",genre:"Adventure",color:"#364f68",accent:"#f7be88"},
+ {name:"Ghost of Tsushima",short:"GHOST OF TSUSHIMA",genre:"Adventure",color:"#552d32",accent:"#e7a4a1"},
+ {name:"The Last of Us Part II",short:"THE LAST OF US",genre:"Action",color:"#303b30",accent:"#a4b0a0"},
+ {name:"Sniper Elite 5",short:"SNIPER ELITE 5",genre:"Shooter",color:"#514638",accent:"#d0bc92"},
+ {name:"God of War Ragnarök",short:"GOD OF WAR",genre:"Adventure",color:"#344556",accent:"#b3cde4"}
+];
+const community=document.querySelector<HTMLElement>("#community")!;
+const studio=document.querySelector<HTMLElement>("#studio")!;
+const notice=document.querySelector<HTMLElement>("#notice")!;
+const saved:Saved[]=[];
+const votes=new Set<string>();
+let page="discover", game=0, filter="All", search="";
+const esc=(v:string)=>v.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]??c));
+const clone=(d:Draft):Draft=>structuredClone(d);
+const notify=(message:string)=>{notice.textContent=message;};
+function examples(i:number) {
+ const g=games[i]!;
+ return ["Fluid Combat","Precision Focus","Balanced Experience"].map((name,j)=>{
+  const settings=fresh();
+  settings.buttons["Left paddle"]="Cross";settings.buttons["Right paddle"]="Circle";
+  settings.leftCurve=j===0?"Quick":"Default";settings.rightCurve=j===1?"Precise":"Default";
+  settings.leftDead=3;settings.rightDead=2;
+  return {name,settings,fullName:g.name+" — "+name,description:["Keep movement and camera control uninterrupted.","A deliberate response curve for aiming.","Comfortable settings for long sessions."][j]!};
+ });
+}
+function art(g:typeof games[number]) {
+ return `<div class="art" style="background:${g.color}"><svg viewBox="0 0 260 110" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><circle cx="185" cy="27" r="58" fill="${g.accent}" opacity=".18"/><path d="M0 100L60 25L95 73L135 13L210 100L260 45V110H0Z" fill="#090f1b" opacity=".55"/><path d="M0 80L83 62L118 93L185 62L260 94V110H0Z" fill="${g.accent}" opacity=".2"/></svg><strong>${g.short}</strong></div>`;
+}
+function gameCards(){
+ const el=document.querySelector("#games");if(!el)return;
+ el.innerHTML=games.map((g,i)=>({g,i})).filter(({g})=>(filter==="All"||g.genre===filter)&&g.name.toLowerCase().includes(search.toLowerCase())).map(({g,i})=>`<button class="game" data-game="${i}">${art(g)}<div class="gameinfo"><b>${g.name}</b><small>${g.genre} · PS5 <span>3 sample profiles</span></small></div></button>`).join("")||"<p>No matching games.</p>";
+}
+function show(next:string){
+ page=next;studio.hidden=page!=="studio";community.hidden=page==="studio";
+ document.querySelectorAll<HTMLButtonElement>(".nav").forEach(b=>{const active=b.dataset.page===(page==="game"?"discover":page);b.classList.toggle("active",active);b.setAttribute("aria-current",active?"page":"false");});
+ if(page==="studio"){render();return;}
+ if(page==="discover"){
+ community.innerHTML=`<div class="eyebrow">COMMUNITY / DISCOVER</div><h1>Play your way.</h1><p class="muted">Discover controller profiles crafted for your favorite games.</p><input class="search" id="search" aria-label="Search games" placeholder="Search games..." value="${esc(search)}"><div class="filters">${["All","Action","Adventure","Shooter"].map(f=>`<button class="${filter===f?"active":""}" data-filter="${f}">${f}</button>`).join("")}</div><div class="spread"><h2>Popular games</h2><span class="muted">DualSense Edge · Demo catalog</span></div><div class="games" id="games"></div>`;
+ gameCards();document.querySelector<HTMLInputElement>("#search")!.addEventListener("input",e=>{search=(e.target as HTMLInputElement).value;gameCards();});
+ }else if(page==="game"){
+ const g=games[game]!;
+ community.innerHTML=`<button data-page="discover">← Discover</button><div class="hero">${art(g)}</div><div class="eyebrow">PS5 / ${g.genre.toUpperCase()}</div><h1>${g.name}</h1><p class="muted">Illustrative community configurations. No live community data.</p>${examples(game).map((p,i)=>`<article class="panel profile"><div class="spread"><h2>${p.name}</h2><button data-vote="${i}" aria-pressed="${votes.has(game+":"+i)}">${votes.has(game+":"+i)?"♥":"♡"} Like</button></div><p class="muted">${p.description}</p><div class="spread"><button data-save="${i}">＋ Save</button><button class="primary" data-edit="${i}">Customize profile →</button></div></article>`).join("")}`;
+ }else if(page==="library"){
+ community.innerHTML=`<div class="eyebrow">WORKSPACE / LIBRARY</div><h1>My profiles</h1><p class="muted">Saved configurations in this browser session.</p>${saved.length?saved.map((s,i)=>`<article class="panel profile"><h2>${esc(s.name)}</h2><p class="muted">DualSense Edge · Local configuration</p><div class="spread"><button data-remove="${i}">Remove</button><button class="primary" data-load="${i}">Open in studio</button></div></article>`).join(""):`<div class="panel empty"><h2>No saved profiles yet</h2><p class="muted">Discover a configuration or save a draft from the studio.</p><button class="primary" data-page="discover">Explore profiles</button></div>`}`;
+ }else{
+ community.innerHTML=`<div class="eyebrow">HARDWARE / DEVICES</div><h1>DualSense Edge</h1><p class="muted">Controller connection and diagnostics.</p><div class="panel device-panel"><div class="spread"><span>Connection</span><strong id="device-state">${device?"Connected":"Not connected"}</strong></div><div class="spread"><span>Transport</span><strong>USB / WebHID</strong></div><div class="spread"><span>Firmware</span><span class="muted">Not read</span></div><div class="spread"><span>Profile slots</span><strong>4</strong></div></div><p class="muted">Use the connection controls above. Profile reading and writing are not integrated into this UI yet.</p><button data-page="studio">Open controller studio</button>`;
+ }
+}
+function load(s:Saved){selected=1;slots[selected]!.name=s.name;drafts[selected]=clone(s.settings);tab="buttons";show("studio");}
+document.addEventListener("click",e=>{
+ const b=(e.target as HTMLElement).closest<HTMLButtonElement>("button");if(!b)return;const d=b.dataset;
+ if(d.page){show(d.page);return;}
+ if(d.filter){filter=d.filter;show("discover");return;}
+ if(d.game!==undefined){game=Number(d.game);show("game");return;}
+ if(d.vote!==undefined){const k=game+":"+d.vote;if(votes.has(k))votes.delete(k);else votes.add(k);show("game");return;}
+ if(d.save!==undefined||d.edit!==undefined){const p=examples(game)[Number(d.save??d.edit)]!;const s={name:p.fullName,settings:clone(p.settings)};if(d.save!==undefined){saved.push(s);notify("Profile saved to your library.");}else load(s);return;}
+ if(d.remove!==undefined){saved.splice(Number(d.remove),1);show("library");return;}
+ if(d.load!==undefined){const s=saved[Number(d.load)];if(s)load(s);}
+});
+document.querySelector("#save-draft")!.addEventListener("click",()=>{saved.push({name:slots[selected]!.name,settings:clone(drafts[selected]!)});notify("Local draft saved.");});
+new MutationObserver(()=>{const el=document.querySelector("#device-state");if(el)el.textContent=device?"Connected":"Not connected";}).observe(status,{childList:true,characterData:true,subtree:true});
+show("discover");
