@@ -2,13 +2,15 @@ import { connectEdge, disconnectEdge, type HidAccess, type HidDevice } from "@in
 
 const connect = document.querySelector<HTMLButtonElement>("#connect")!;
 const disconnect = document.querySelector<HTMLButtonElement>("#disconnect")!;
-const status = document.querySelector<HTMLParagraphElement>("#status")!;
+const status = document.querySelector<HTMLSpanElement>("#status")!;
+const dot = document.querySelector<HTMLSpanElement>("#dot")!;
 const hid = (navigator as Navigator & { hid?: HidAccess }).hid;
 let device: HidDevice | null = null;
 
 function refresh() {
   connect.disabled = !hid || device !== null;
   disconnect.disabled = device === null;
+  dot.classList.toggle("on", device !== null);
 }
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
@@ -59,7 +61,7 @@ function escName(v:string){return v.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt
 function graph(p:string) {
  const powers:Record<string,number>={Default:1,Quick:.65,Precise:1.8,Steady:1.35,Digital:.35,Dynamic:.85};
  const path=Array.from({length:31},(_,i)=>(i?"L":"M")+(25+i/30*180)+" "+(105-Math.pow(i/30,powers[p]??1)*87)).join(" ");
- return `<svg class="curve" viewBox="0 0 225 125" aria-label="Illustrative sensitivity curve" role="img"><g stroke="#303b50" fill="none"><path d="M25 18V105H205M25 76H205M25 47H205M85 18V105M145 18V105"/><path d="M25 105L205 18" stroke-dasharray="4 4"/></g><path d="${path}" fill="none" stroke="#89a9ff" stroke-width="2.5"/></svg>`;
+ return `<svg class="curve" viewBox="0 0 225 125" aria-label="Illustrative sensitivity curve" role="img"><g stroke="#2A3142" fill="none"><path d="M25 18V105H205M25 76H205M25 47H205M85 18V105M145 18V105"/><path d="M25 105L205 18" stroke-dasharray="4 4"/></g><path d="${path}" fill="none" stroke="#C8F560" stroke-width="2.5"/></svg>`;
 }
 function render() {
  const draft = drafts[selected]!;
@@ -115,22 +117,22 @@ function examples(i:number) {
  });
 }
 function art(g:typeof games[number]) {
- return `<div class="art" style="background:${g.color}"><svg viewBox="0 0 260 110" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><circle cx="185" cy="27" r="58" fill="${g.accent}" opacity=".18"/><path d="M0 100L60 25L95 73L135 13L210 100L260 45V110H0Z" fill="#090f1b" opacity=".55"/><path d="M0 80L83 62L118 93L185 62L260 94V110H0Z" fill="${g.accent}" opacity=".2"/></svg><strong>${g.short}</strong></div>`;
+ return `<div class="art" style="background:${g.color}"><span class="ring" style="border-color:${g.accent}" aria-hidden="true"></span><strong>${g.short}</strong></div>`;
 }
 function gameCards(){
  const el=document.querySelector("#games");if(!el)return;
- el.innerHTML=games.map((g,i)=>({g,i})).filter(({g})=>(filter==="All"||g.genre===filter)&&g.name.toLowerCase().includes(search.toLowerCase())).map(({g,i})=>`<button class="game" data-game="${i}">${art(g)}<div class="gameinfo"><b>${g.name}</b><small>${g.genre} · PS5 <span>3 sample profiles</span></small></div></button>`).join("")||"<p>No matching games.</p>";
+ el.innerHTML=games.map((g,i)=>({g,i})).filter(({g})=>(filter==="All"||g.genre===filter)&&g.name.toLowerCase().includes(search.toLowerCase())).map(({g,i})=>`<button class="game" data-game="${i}">${art(g)}<div class="gameinfo"><b>${g.name}</b><small><span>${g.genre} · PS5</span><span class="count">3 profiles</span></small></div></button>`).join("")||"<p>No matching games.</p>";
 }
 function show(next:string){
  page=next;studio.hidden=page!=="studio";community.hidden=page==="studio";
  document.querySelectorAll<HTMLButtonElement>(".nav").forEach(b=>{const active=b.dataset.page===(page==="game"?"discover":page);b.classList.toggle("active",active);b.setAttribute("aria-current",active?"page":"false");});
  if(page==="studio"){render();return;}
  if(page==="discover"){
- community.innerHTML=`<div class="eyebrow">COMMUNITY / DISCOVER</div><h1>Play your way.</h1><p class="muted">Discover controller profiles crafted for your favorite games.</p><input class="search" id="search" aria-label="Search games" placeholder="Search games..." value="${esc(search)}"><div class="filters">${["All","Action","Adventure","Shooter"].map(f=>`<button class="${filter===f?"active":""}" data-filter="${f}">${f}</button>`).join("")}</div><div class="spread"><h2>Popular games</h2><span class="muted">DualSense Edge · Demo catalog</span></div><div class="games" id="games"></div>`;
+ community.innerHTML=`<div class="hero-row"><div><div class="eyebrow">COMMUNITY PROFILES</div><h1 class="display">Play your way.<br>Load it in one click.</h1><p class="lede muted">Button maps, stick curves and trigger ranges tuned by players, ready for your DualSense Edge.</p></div><label class="search-label">Search games<input class="search" id="search" type="search" placeholder="Returnal, Horizon, Ghost of Tsushima…" value="${esc(search)}"></label></div><div class="filters">${["All","Action","Adventure","Shooter"].map(f=>`<button class="${filter===f?"active":""}" data-filter="${f}" aria-pressed="${filter===f}">${f==="All"?"All games":f}</button>`).join("")}</div><div class="spread"><h2>Popular games</h2><span class="muted">Demo catalog · sample profiles</span></div><div class="games" id="games"></div>`;
  gameCards();document.querySelector<HTMLInputElement>("#search")!.addEventListener("input",e=>{search=(e.target as HTMLInputElement).value;gameCards();});
  }else if(page==="game"){
  const g=games[game]!;
- community.innerHTML=`<button data-page="discover">← Discover</button><div class="hero">${art(g)}</div><div class="eyebrow">PS5 / ${g.genre.toUpperCase()}</div><h1>${g.name}</h1><p class="muted">Illustrative community configurations. No live community data.</p>${examples(game).map((p,i)=>`<article class="panel profile"><div class="spread"><h2>${p.name}</h2><button data-vote="${i}" aria-pressed="${votes.has(game+":"+i)}">${votes.has(game+":"+i)?"♥":"♡"} Like</button></div><p class="muted">${p.description}</p><div class="spread"><button data-save="${i}">＋ Save</button><button class="primary" data-edit="${i}">Customize profile →</button></div></article>`).join("")}`;
+ community.innerHTML=`<button class="back" data-page="discover">← Discover</button><div class="hero">${art(g)}</div><div class="eyebrow">PS5 / ${g.genre.toUpperCase()}</div><h1>${g.name}</h1><p class="muted">Illustrative community configurations. No live community data.</p>${examples(game).map((p,i)=>`<article class="panel profile"><div class="spread"><h2>${p.name}</h2><button data-vote="${i}" aria-pressed="${votes.has(game+":"+i)}">${votes.has(game+":"+i)?"♥":"♡"} Like</button></div><p class="muted">${p.description}</p><div class="spread"><button data-save="${i}">＋ Save</button><button class="primary" data-edit="${i}">Customize profile →</button></div></article>`).join("")}`;
  }else if(page==="library"){
  community.innerHTML=`<div class="eyebrow">WORKSPACE / LIBRARY</div><h1>My profiles</h1><p class="muted">Saved configurations in this browser session.</p>${saved.length?saved.map((s,i)=>`<article class="panel profile"><h2>${esc(s.name)}</h2><p class="muted">DualSense Edge · Local configuration</p><div class="spread"><button data-remove="${i}">Remove</button><button class="primary" data-load="${i}">Open in studio</button></div></article>`).join(""):`<div class="panel empty"><h2>No saved profiles yet</h2><p class="muted">Discover a configuration or save a draft from the studio.</p><button class="primary" data-page="discover">Explore profiles</button></div>`}`;
  }else{
