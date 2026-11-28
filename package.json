@@ -1,0 +1,14 @@
+{
+  "name": "inputhub",
+  "private": true,
+  "version": "0.0.1",
+  "packageManager": "pnpm@10.15.1",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @inputhub/playground dev",
+    "typecheck": "pnpm -r typecheck",
+    "build": "pnpm -r build"
+  }
+}
